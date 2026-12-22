@@ -10,6 +10,7 @@ Single-process, single-worker assumptions; fine for a test harness.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +21,11 @@ class SystemRecord:
     name: str = "Mock System"
     acronym: str = "MOCK"
     controls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # True once the system's control set was defined (admin API or settings).
+    # eMASS only updates controls that exist in the system record, so writes
+    # naming any other control then fail per row. While False, a write to any
+    # well-formed control id creates it.
+    control_set_defined: bool = False
     test_results: list[dict[str, Any]] = field(default_factory=list)
     artifacts: list[dict[str, Any]] = field(default_factory=list)
     poams: list[dict[str, Any]] = field(default_factory=list)
@@ -60,6 +66,15 @@ class SystemRecord:
 
     def find_poam(self, poam_id: int) -> dict[str, Any] | None:
         return next((p for p in self.poams if p.get("poamId") == poam_id), None)
+
+    def define_controls(self, acronyms: Iterable[str]) -> None:
+        """Add controls to the system's set, not yet filled in."""
+        self.control_set_defined = True
+        for acronym in acronyms:
+            self.controls.setdefault(acronym, {"acronym": acronym, "systemId": self.system_id})
+
+    def control_missing(self, acronym: str) -> bool:
+        return self.control_set_defined and acronym not in self.controls
 
     def ccis_for_control(self, acronym: str) -> list[str]:
         prefix = f"{acronym.upper()}."

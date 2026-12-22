@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from ..config import load_settings
 from ..failures import get_failures
+from ..identifiers import control_problem, procedure_problem
 from ..spec import (
     catalog,
     example_body,
@@ -54,6 +55,12 @@ def _system(system_id: int):
     if record is None:
         raise HTTPException(status_code=404, detail=f"System {system_id} not found")
     return record
+
+
+def _reject(problems: list[str | None]) -> None:
+    found = [p for p in problems if p]
+    if found:
+        raise HTTPException(status_code=422, detail="; ".join(found[:25]))
 
 
 @router.post("/reset")
@@ -123,8 +130,25 @@ async def list_assessment_procedures(system_id: int) -> dict[str, str]:
 async def seed_assessment_procedures(system_id: int, table: dict[str, str]) -> dict[str, Any]:
     """Merge ``{"AC-1.1": "000001", ...}`` into the system's procedure table."""
     record = _system(system_id)
-    record.assessment_procedures.update({k.strip(): v.strip() for k, v in table.items()})
+    procedures = {k.strip(): v.strip() for k, v in table.items()}
+    _reject([procedure_problem("assessmentProcedure", ap) for ap in procedures])
+    record.assessment_procedures.update(procedures)
     return {"status": "ok", "assessment_procedures": len(record.assessment_procedures)}
+
+
+@router.post("/systems/{system_id}/controls")
+async def define_controls(system_id: int, acronyms: list[str]) -> dict[str, Any]:
+    """Define the system's control set, e.g. ``["AC-1", "AC-2(1)"]``.
+
+    A real system has a fixed set from its categorization: ``GET /controls``
+    lists every control, filled in or not, and a write naming any other
+    control fails its row. Calling this again adds to the set.
+    """
+    record = _system(system_id)
+    names = [a.strip() for a in acronyms]
+    _reject([control_problem("acronym", name) for name in names])
+    record.define_controls(names)
+    return {"status": "ok", "controls": len(record.controls)}
 
 
 @router.get("/systems/{system_id}/artifacts")

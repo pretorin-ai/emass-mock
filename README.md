@@ -149,13 +149,24 @@ The log keeps the last `EMASS_MOCK_TRAFFIC_LIMIT` requests (default 500) in memo
 Every write handler names the spec operation it implements (`updateControlBySystemId`, `addTestResultsBySystemId`, ...) and validates the body with a JSON Schema compiled from that operation's `requestBody`. Two kinds of failure, matching how eMASS reports them:
 
 - **Schema violation** (missing required field, wrong type, bad enum, unknown field): HTTP 400 for the whole batch, in the eMASS envelope, listing the operation and up to 25 problems.
-- **Business rule** the schema cannot express (a control's `[Conditional]` SLCM fields, an unknown `assessmentProcedure`, an unknown `poamId` on PUT): HTTP 200 with that row's `success: false` and an `errors` array of `"key: value"` strings.
+- **Business rule** the schema cannot express (a control's `[Conditional]` SLCM fields, a text field over 2,000 characters, a control id that is not `AC-2` / `AC-2(1)` shaped or not on the system, an unknown `assessmentProcedure`, an unknown `poamId` on PUT): HTTP 200 with that row's `success: false` and an `errors` array of `"key: value"` strings.
 
 Unknown fields are rejected by default. `EMASS_MOCK_UNKNOWN_FIELDS=allow` keeps type, enum and required checks but lets extra fields through.
 
 The spec is OpenAPI 3.0, so `src/emass_mock/spec.py` bridges it to JSON Schema: `nullable`, `allOf` property bags, and the spec's habit of putting `required` on the array instead of the rows. Read the module docstring before changing it.
 
 Responses are shaped to the spec's declared response schemas, and the test suite validates them the same way (`conforms` fixture), so the mock's own answers are kept honest.
+
+## Controls on a system
+
+A real system has a fixed control set. By default the mock starts empty and a write to any well-formed control id creates it, which keeps small tests short. To test against a realistic system, define the set:
+
+```bash
+curl -X POST http://localhost:8080/_admin/systems/1/controls \
+     -H "content-type: application/json" -d '["AC-1", "AC-2", "AC-2(1)"]'
+```
+
+`GET /controls` then lists all of them, filled in or not, and a write naming any other control fails its row.
 
 ## Test results and assessment procedures
 
@@ -200,7 +211,7 @@ curl -X POST http://localhost:8080/_admin/failures \
 curl -X POST http://localhost:8080/_admin/reset
 ```
 
-Other admin routes: `GET /_admin/state`, `GET /_admin/failures`, `GET/DELETE /_admin/requests`, `GET /_admin/requests/{id}`, `GET/POST /_admin/systems/{id}/assessment-procedures`, `GET /_admin/systems/{id}/artifacts` (uploaded bytes as `_content_b64`, plus `_part_name`), `GET /_admin/systems/{id}/artifacts/{n}/content` (the raw file), `GET /_admin/systems/{id}/device-scans`.
+Other admin routes: `GET /_admin/state`, `GET /_admin/failures`, `GET/DELETE /_admin/requests`, `GET /_admin/requests/{id}`, `POST /_admin/systems/{id}/controls`, `GET/POST /_admin/systems/{id}/assessment-procedures`, `GET /_admin/systems/{id}/artifacts` (uploaded bytes as `_content_b64`, plus `_part_name`), `GET /_admin/systems/{id}/artifacts/{n}/content` (the raw file), `GET /_admin/systems/{id}/device-scans`.
 
 ## What's stateful, what proxies to Prism
 

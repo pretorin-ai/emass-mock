@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 
 from ..auth import require_emu_auth
 from ..envelope import error, ok, row_errors
+from ..identifiers import control_problem, procedure_problem
 from ..store import SystemRecord
 from ._common import JSON_BODY, csv_param, reject_invalid_body, system_or_404
 
@@ -53,6 +54,26 @@ def new_milestone(record: SystemRecord, poam_id: int, body: dict[str, Any]) -> d
     }
 
 
+def _identifier_errors(record: SystemRecord, poam: dict[str, Any]) -> list[str]:
+    """Both ids are optional; one that is sent must be an id eMASS uses."""
+    problems: list[str] = []
+    acronym = poam.get("controlAcronym")
+    if acronym:
+        malformed = control_problem("controlAcronym", acronym)
+        if malformed:
+            problems.append(malformed)
+        elif record.control_missing(acronym):
+            problems.append(
+                f"controlAcronym: {acronym} does not exist in system {record.system_id}"
+            )
+    procedure = poam.get("assessmentProcedure")
+    if procedure:
+        malformed = procedure_problem("assessmentProcedure", procedure)
+        if malformed:
+            problems.append(malformed)
+    return problems
+
+
 def _result_row(system_id: int, poam: dict[str, Any], poam_id: int | None) -> dict[str, Any]:
     row: dict[str, Any] = {"systemId": system_id}
     if poam_id is not None:
@@ -74,6 +95,13 @@ async def create_poams(system_id: int, payload: Any = JSON_BODY):
 
     data: list[dict[str, Any]] = []
     for poam in payload:
+        problems = _identifier_errors(record, poam)
+        if problems:
+            row = _result_row(system_id, poam, None)
+            row["success"] = False
+            row["errors"] = row_errors(*problems)
+            data.append(row)
+            continue
         poam_id = record.next_poam_id()
         milestones = [new_milestone(record, poam_id, m) for m in poam.get("milestones") or []]
         stored = {
@@ -108,6 +136,13 @@ async def update_poams(system_id: int, payload: Any = JSON_BODY):
             row = _result_row(system_id, poam, poam_id)
             row["success"] = False
             row["errors"] = row_errors(f"poamId: {poam_id} not found on system {system_id}")
+            data.append(row)
+            continue
+        problems = _identifier_errors(record, poam)
+        if problems:
+            row = _result_row(system_id, poam, poam_id)
+            row["success"] = False
+            row["errors"] = row_errors(*problems)
             data.append(row)
             continue
         if "milestones" in poam:
