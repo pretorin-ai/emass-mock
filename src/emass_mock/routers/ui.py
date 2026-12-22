@@ -19,12 +19,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..config import load_settings
 from ..failures import get_failures
+from ..identifiers import procedure_problem
 from ..spec import spec_version, unknown_fields_rejected
 from ..store import SystemRecord, get_store
 from ..traffic import get_traffic
@@ -200,6 +201,9 @@ async def add_procedure(
 ) -> RedirectResponse:
     record = get_store().get_system(system_id)
     procedure, cci = procedure.strip(), cci.strip().upper().removeprefix("CCI-")
+    problem = procedure_problem("procedure", procedure) if procedure else None
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     if record is not None and procedure and cci:
         record.assessment_procedures[procedure] = cci
     return _back(request, f"/ui/systems/{system_id}")
