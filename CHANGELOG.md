@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+The mock accepted control ids and field lengths a real eMASS would refuse.
+
+### Changed
+
+- Control ids must have the form the spec uses, `AC-2` or `AC-2(1)`, on
+  controls PUT and on POA&M POST and PUT (`controlAcronym`). `AC-02`,
+  `ac-02.01` and similar fail their row. Before, any string was stored.
+- `assessmentProcedure` on a POA&M must have the form `AC-2.1` or
+  `AC-2(1).1`. Procedure seeding, by admin API or UI, checks the same form.
+- Controls PUT enforces the 2,000 character limits from the operation's notes.
+- A required text field holding only whitespace counts as missing.
+
+### Added
+
+- `POST /_admin/systems/{id}/controls` defines a system's control set. Then
+  `GET /controls` lists every control, filled in or not, and a controls or
+  POA&M write naming any other control fails its row, as the spec says for a
+  control that "does not exist in the system record".
+
 ## 0.2.0 (2026-10-27)
 
 The mock now enforces the eMASS contract instead of restating the client it

@@ -46,6 +46,33 @@ emu's artifact and device-scan uploads are marked validated against the live
 instance in its TODO list, so the `file` part name is the stronger evidence.
 *Unverified*: whether the live API also accepts `filename`.
 
+## Control and procedure ids
+
+| Topic | Spec v3.22 | Observed (emu) | Mock |
+|---|---|---|---|
+| Control | by example only: `AC-3`, `SI-4(11)`, `AC-2(4)`, `S-23` | its guide uses `AC-1`, `SI-12`; no enhancement shown | `AC-2` or `AC-2(1)`; anything else fails its row |
+| Assessment procedure | `AC-1.1` | `AC-1.1`, `AC-1.6` | the control's id plus `.<n>` |
+| Procedure of an enhancement | no example | no example | `AC-2(1).1`, *inferred* |
+
+No spec example pads a number or uses a dot for an enhancement. *Unverified*:
+whether the live API also accepts other spellings (`AC-02`, `AC-2 (1)`), what
+error it gives, and which ids a system on 800-53 Revision 5 uses. The spec's
+field descriptions only name Revision 4.
+
+## Controls
+
+* "Implementation Plan information cannot be updated if Security Control does
+  not exist in the system record." The mock enforces this per row once a
+  control set is defined through the admin API. Without one, a write creates
+  the control, which a real eMASS would not do.
+* The operation's notes cap nine text fields at 2,000 characters. The
+  `slcmComments` description says 4,000. The mock uses 2,000. *Unverified*.
+* The spec does not say whether a limit or conditional-field failure rejects
+  one row or the whole batch. The mock fails the row. *Unverified*.
+* The spec does not say what happens to a stored field that a PUT leaves out.
+  The mock replaces the stored control. *Unverified*: a client must not rely
+  on an omitted field being kept or cleared.
+
 ## Test results
 
 The v3.22 request body is `testedBy, testDate, description, complianceStatus,

@@ -8,8 +8,10 @@ Two kinds of failure, mirroring how eMASS reports them:
 
 * A body that does not match the schema (missing required field, wrong enum,
   unknown field) is a 400 for the whole batch.
-* The spec's "[Conditional]" rules cannot be expressed in the schema, so they
-  fail per row with ``success: false`` and an ``errors`` array of strings.
+* Rules the schema cannot express fail per row with ``success: false`` and an
+  ``errors`` array of strings: the "[Conditional]" fields, the 2,000-character
+  limits, the control acronym's form, and a control that is not in the system
+  record (once the system's control set is defined through the admin API).
 
 Per-item failures can also be injected through the admin API (acronym to
 status code).
@@ -29,6 +31,7 @@ from fastapi.responses import JSONResponse
 from ..auth import require_emu_auth
 from ..envelope import ok, row_errors
 from ..failures import get_failures
+from ..identifiers import control_problem
 from ._common import JSON_BODY, csv_param, reject_invalid_body, system_or_404
 
 OPERATION_PUT = "updateControlBySystemId"
@@ -46,6 +49,30 @@ _SLCM_FIELDS = (
 )
 
 
+# "Implementation Plan information cannot be saved if these fields exceed 2,000
+# character limits" (updateControlBySystemId). The slcmComments field description
+# says 4,000; the mock enforces the stricter operation note.
+_LIMITED_FIELDS = (
+    "naJustification",
+    "responsibleEntities",
+    "implementationNarrative",
+    *_SLCM_FIELDS,
+)
+MAX_FIELD_CHARS = 2000
+
+
+def _blank(value: Any) -> bool:
+    return not str(value or "").strip()
+
+
+def _length_errors(ctrl: dict[str, Any]) -> list[str]:
+    return [
+        f"{field}: exceeds the {MAX_FIELD_CHARS:,} character limit"
+        for field in _LIMITED_FIELDS
+        if len(ctrl.get(field) or "") > MAX_FIELD_CHARS
+    ]
+
+
 def _conditional_errors(ctrl: dict[str, Any]) -> list[str]:
     """Rules from the spec's ``[Conditional]`` field descriptions."""
     problems: list[str] = []
@@ -54,10 +81,10 @@ def _conditional_errors(ctrl: dict[str, Any]) -> list[str]:
         problems += [
             f"{field}: required when implementationStatus is {status}"
             for field in _SLCM_FIELDS
-            if not ctrl.get(field)
+            if _blank(ctrl.get(field))
         ]
     elif status == "Not Applicable":
-        if not ctrl.get("naJustification"):
+        if _blank(ctrl.get("naJustification")):
             problems.append("naJustification: required when implementationStatus is Not Applicable")
     elif status == "Manually Inherited":
         if not ctrl.get("commonControlProvider"):
@@ -67,7 +94,7 @@ def _conditional_errors(ctrl: dict[str, Any]) -> list[str]:
         problems += [
             f"{field}: required when implementationStatus is Manually Inherited"
             for field in _SLCM_FIELDS
-            if not ctrl.get(field)
+            if _blank(ctrl.get(field))
         ]
     return problems
 
@@ -94,7 +121,13 @@ async def update_controls(system_id: int, payload: Any = JSON_BODY):
             data.append(row)
             continue
 
-        problems = _conditional_errors(ctrl)
+        malformed = control_problem("acronym", acronym)
+        if malformed:
+            problems = [malformed]
+        elif record.control_missing(acronym):
+            problems = [f"acronym: {acronym} does not exist in system {system_id}"]
+        else:
+            problems = _conditional_errors(ctrl) + _length_errors(ctrl)
         if problems:
             row["success"] = False
             row["errors"] = row_errors(*problems)
